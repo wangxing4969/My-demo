@@ -1,89 +1,81 @@
 pipeline {
-    agent any  // 使用任意可用的 Jenkins 节点
-    tools {
-        python 'Python 3.9'  // 对应全局工具配置的 Python 名称
-    }
+    // 指定在Windows节点执行（需确保Jenkins节点配置了Windows代理）
+    agent any
+    // 构建环境配置
     environment {
-        // 定义环境变量，可根据实际修改
-        PROJECT_NAME = 'my_python_project'
-        VENV_PATH = "${WORKSPACE}/venv"  // 虚拟环境路径
-        REQUIREMENTS_FILE = 'requirements.txt'  // 依赖文件
-        TEST_DIR = 'tests'  // 测试用例目录
-        DEPLOY_DIR = '/opt/deploy/my_project'  // 部署目录（服务器上的路径）
+        // 自定义Python路径（你的Python安装地址）
+        PYTHON_PATH = 'E:\\python39\\python.exe'
+        // GitHub仓库地址
+        GIT_REPO = 'https://github.com/wangxing4969/My-demo'
+        // 分支名称
+        GIT_BRANCH = 'master'
+        // 代码拉取后的本地工作目录（可自定义）
+        WORK_DIR = "${WORKSPACE}\\my-demo-code"
     }
+    // 构建阶段
     stages {
+        // 1. 拉取GitHub代码
         stage('拉取代码') {
             steps {
-                echo '开始拉取 GitHub 代码...'
-                // 拉取 GitHub 代码，credentialsId 填你配置的 GitHub 凭证 ID
-                git url: 'https://github.com/你的用户名/你的项目名.git',
-                    branch: 'main',  // 你的分支名
-                    credentialsId: 'github-token'  // 替换为你的凭证 ID
+                echo '开始从GitHub拉取代码...'
+                // 删除旧代码目录（避免缓存）
+                bat "if exist ${WORK_DIR} rmdir /s /q ${WORK_DIR}"
+                // 克隆指定分支代码
+                git url: "${GIT_REPO}",
+                    branch: "${GIT_BRANCH}",
+                    destination: "${WORK_DIR}",
+                    credentialsId: '' // 如果是私有仓库，需配置Jenkins凭证ID并填写此处
+                echo '代码拉取完成！'
             }
         }
 
+        // 2. 安装依赖（如果有requirements.txt）
         stage('安装依赖') {
             steps {
-                echo '创建虚拟环境并安装依赖...'
-                sh """
-                    # 创建虚拟环境
-                    python -m venv ${VENV_PATH}
-                    # 激活虚拟环境并安装依赖
-                    source ${VENV_PATH}/bin/activate
-                    pip install --upgrade pip
-                    pip install -r ${REQUIREMENTS_FILE}
-                    # 安装测试工具（如果项目未在 requirements.txt 中声明）
-                    pip install pytest
-                """
+                echo '开始安装Python依赖...'
+                // 进入代码目录
+                dir("${WORK_DIR}") {
+                    // 检查是否有requirements.txt，有则安装依赖
+                    bat """
+                        if exist requirements.txt (
+                            ${PYTHON_PATH} -m pip install --upgrade pip
+                            ${PYTHON_PATH} -m pip install -r requirements.txt
+                        ) else (
+                            echo 未找到requirements.txt，跳过依赖安装
+                        )
+                    """
+                }
+                echo '依赖安装完成！'
             }
         }
 
-        stage('运行自动化测试') {
+        // 3. 执行自动化测试
+        stage('执行自动化测试') {
             steps {
-                echo '执行 Python 自动化测试...'
-                sh """
-                    source ${VENV_PATH}/bin/activate
-                    # 运行 pytest 测试，生成测试报告（可选）
-                    pytest ${TEST_DIR} -v --junitxml=test-results.xml
-                """
-            }
-            post {
-                // 测试失败则终止流程
-                failure {
-                    echo '测试失败，终止部署！'
-                    error('自动化测试未通过')
+                echo '开始执行自动化测试...'
+                // 进入代码目录执行测试（请根据实际测试入口修改命令）
+                dir("${WORK_DIR}") {
+                    // 示例：执行meiguihua.py（需替换为你的实际测试入口文件）
+                    bat "${PYTHON_PATH} meiguihua.py"
+                    // 如果是pytest框架，替换为：
+                    // bat "${PYTHON_PATH} -m pytest -v -s"
                 }
-                success {
-                    echo '所有测试用例执行成功！'
-                }
-            }
-        }
-
-        stage('部署项目') {
-            steps {
-                echo '开始部署项目到服务器...'
-                sh """
-                    # 创建部署目录（如果不存在）
-                    mkdir -p ${DEPLOY_DIR}
-                    # 复制项目文件到部署目录
-                    cp -r ${WORKSPACE}/* ${DEPLOY_DIR}/
-                    # 可选：重启服务（如果是 Web 项目，如 Flask/Django）
-                    # systemctl restart my_python_service
-                """
+                echo '自动化测试执行完成！'
             }
         }
     }
-
+    // 后置操作（无论成功/失败都执行）
     post {
-        // 无论成功/失败，输出最终结果
-        always {
-            echo 'CI/CD 流程执行完成'
-        }
         success {
-            echo '项目部署成功！'
+            echo '✅ 自动化测试构建成功！'
         }
         failure {
-            echo 'CI/CD 流程失败，请检查日志！'
+            echo '❌ 自动化测试构建失败！'
+        }
+        always {
+            echo '构建流程结束，清理临时文件...'
+            // 可选：清理临时文件（根据需要开启）
+            // bat "if exist ${WORK_DIR} rmdir /s /q ${WORK_DIR}"
         }
     }
 }
